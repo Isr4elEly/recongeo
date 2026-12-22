@@ -2,6 +2,8 @@
 
 No memorial abaixo temos uma tabela de coordenadas com os vértices já no padrão da certificação do INCRA. Note que o mesmorial traz a seguinte informação na coluna de coordenadas, *Coordenadas UTM do vértice "para"*. 
 
+Para alterar a ordem, selecione uma linha da tabela e use as setas para movê-la para cima ou para baixo.
+
 ![](imagens/2026-09-24_14-06.jpeg)
 
 ## Verificando o desenho temporário

@@ -15,6 +15,8 @@ Repita o processo até a inserção de toas as informações. Caso não tenha o 
 
 Com a opção **Erro Linear** marcada, ao adicionar segmentos quando a tabela já tiver mais de duas linhas, o erro de fechamento é distribuído proporcionalmente ao comprimento de cada segmento. A coordenada do vértice inicial é preservada.
 
+Para reorganizar os segmentos, selecione uma linha e use as setas para movê-la. O vértice inicial permanece fixo na primeira linha, e as coordenadas são recalculadas após a movimentação.
+
 ![](imagens/2026-09-24_13-33.jpeg)
 
 ![](imagens/2026-09-24_13-36.jpeg)

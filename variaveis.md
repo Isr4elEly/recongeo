@@ -20,6 +20,10 @@
 - btn_limp_form
 - btn_sigef_import
 - btn_import_tab_az_ia
+- btn_up_cor
+- btn_down_cor
+- btn_up_az
+- btn_down_az
 
 ## label (QLabel)
 

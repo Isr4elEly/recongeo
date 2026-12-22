@@ -183,6 +183,31 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
                 lambda checked=False: self.adicionar_linha_azimute()
             )
 
+        if hasattr(self, 'btn_up_cor') and hasattr(self, 'tbl_coordenanda'):
+            self.btn_up_cor.clicked.connect(
+                lambda checked=False: self.mover_linha_tabela(
+                    self.tbl_coordenanda, -1
+                )
+            )
+        if hasattr(self, 'btn_down_cor') and hasattr(self, 'tbl_coordenanda'):
+            self.btn_down_cor.clicked.connect(
+                lambda checked=False: self.mover_linha_tabela(
+                    self.tbl_coordenanda, 1
+                )
+            )
+        if hasattr(self, 'btn_up_az') and hasattr(self, 'tbl_azimute'):
+            self.btn_up_az.clicked.connect(
+                lambda checked=False: self.mover_linha_tabela(
+                    self.tbl_azimute, -1, True
+                )
+            )
+        if hasattr(self, 'btn_down_az') and hasattr(self, 'tbl_azimute'):
+            self.btn_down_az.clicked.connect(
+                lambda checked=False: self.mover_linha_tabela(
+                    self.tbl_azimute, 1, True
+                )
+            )
+
         if hasattr(self, 'btn_import_tab_az_ia'):
             self.btn_import_tab_az_ia.clicked.connect(
                 lambda checked=False: self.importar_tabela_azimute_ia()
@@ -270,6 +295,57 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
         tabela.removeRow(linha)
         self.atualizar_estado_btn_remove_ln_cor()
         self.atualizar_estado_abas_tabelas()
+
+    def mover_linha_tabela(self, tabela, direcao, preservar_inicio=False):
+        """Move uma linha selecionada e mantém os dados associados."""
+        linhas_selecionadas = tabela.selectionModel().selectedRows()
+        if len(linhas_selecionadas) != 1:
+            QMessageBox.warning(
+                self,
+                'Seleção necessária',
+                'Selecione uma única linha da tabela antes de movê-la.',
+            )
+            return
+
+        linha = linhas_selecionadas[0].row()
+        destino = linha + direcao
+        if preservar_inicio and (linha == 0 or destino == 0):
+            QMessageBox.warning(
+                self,
+                'Vértice inicial fixo',
+                'O vértice inicial deve permanecer na primeira linha.',
+            )
+            return
+        if destino < 0 or destino >= tabela.rowCount():
+            return
+
+        itens_linha = [
+            tabela.takeItem(linha, coluna)
+            for coluna in range(tabela.columnCount())
+        ]
+        tabela.removeRow(linha)
+        tabela.insertRow(destino)
+        for coluna, item in enumerate(itens_linha):
+            if item is not None:
+                tabela.setItem(destino, coluna, item)
+        tabela.selectRow(destino)
+
+        if preservar_inicio:
+            if (
+                hasattr(self, 'ckb_erro_linear')
+                and self.ckb_erro_linear.isChecked()
+                and tabela.rowCount() > 2
+            ):
+                recalculado = self.compensar_erro_linear_azimute()
+            else:
+                recalculado = self.recalcular_linhas_azimute(1)
+            if not recalculado:
+                QMessageBox.warning(
+                    self,
+                    'Recálculo necessário',
+                    'A linha foi movida, mas as coordenadas não puderam ser '
+                    'recalculadas. Verifique os dados da tabela.',
+                )
 
     def atualizar_estado_botoes_azimute(self):
         """Atualiza os botões conforme a seleção de segmentos."""
