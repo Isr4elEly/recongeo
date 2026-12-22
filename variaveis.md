@@ -19,6 +19,7 @@
 - btn_remove_ln_cor
 - btn_limp_form
 - btn_sigef_import
+- btn_import_tab_az_ia
 
 ## label (QLabel)
 
@@ -71,6 +72,7 @@
 ## Check box (QCheckBox)
 
 - chkbox_sigef
+- ckb_erro_linear
 
 ## campo de texto (QTextEdit)
 

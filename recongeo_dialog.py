@@ -183,6 +183,11 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
                 lambda checked=False: self.adicionar_linha_azimute()
             )
 
+        if hasattr(self, 'btn_import_tab_az_ia'):
+            self.btn_import_tab_az_ia.clicked.connect(
+                lambda checked=False: self.importar_tabela_azimute_ia()
+            )
+
         # Define a data atual do sistema como padrão para o campo data_analise
         if hasattr(self, 'data_analise'):
             self.data_analise.setDate(QDate.currentDate())
@@ -473,10 +478,129 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
                 QTableWidgetItem(valor),
             )
 
+        if (
+            tabela.rowCount() > 2
+            and hasattr(self, 'ckb_erro_linear')
+            and self.ckb_erro_linear.isChecked()
+            and not self.compensar_erro_linear_azimute()
+        ):
+            QMessageBox.warning(
+                self,
+                'Erro na compensação linear',
+                'Não foi possível compensar o fechamento. Verifique as '
+                'coordenadas e os dados dos segmentos.',
+            )
+
         for nome_campo in campos:
             getattr(self, nome_campo).clear()
         self.graus.setFocus()
         self.atualizar_estado_abas_tabelas()
+
+    def compensar_erro_linear_azimute(self):
+        """Distribui o erro de fechamento proporcionalmente aos segmentos."""
+        tabela = self.tbl_azimute
+        if tabela.rowCount() <= 2:
+            return False
+
+        try:
+            item_este_inicial = tabela.item(0, 1)
+            item_norte_inicial = tabela.item(0, 2)
+            este_inicial = float(
+                item_este_inicial.text().replace(',', '.')
+            )
+            norte_inicial = float(
+                item_norte_inicial.text().replace(',', '.')
+            )
+            if not all(math.isfinite(valor) for valor in (
+                este_inicial, norte_inicial
+            )):
+                return False
+            segmentos = []
+            for linha in range(1, tabela.rowCount()):
+                graus = float(tabela.item(linha, 3).text().replace(',', '.'))
+                minutos = float(tabela.item(linha, 4).text().replace(',', '.'))
+                segundos = float(tabela.item(linha, 5).text().replace(',', '.'))
+                distancia = float(tabela.item(linha, 6).text().replace(',', '.'))
+                azimute_decimal = self.calc_azimute_decimal(
+                    graus, minutos, segundos
+                )
+                delta_este = self.calc_delta_este(
+                    azimute_decimal, distancia
+                )
+                delta_norte = self.calc_delta_norte(
+                    azimute_decimal, distancia
+                )
+                comprimento = abs(distancia)
+                if not all(math.isfinite(valor) for valor in (
+                    azimute_decimal,
+                    delta_este,
+                    delta_norte,
+                    comprimento,
+                )):
+                    return False
+                segmentos.append((
+                    delta_este,
+                    delta_norte,
+                    comprimento,
+                    azimute_decimal,
+                ))
+        except (AttributeError, ValueError):
+            return False
+
+        perimetro = sum(segmento[2] for segmento in segmentos)
+        if not math.isfinite(perimetro) or perimetro <= 0:
+            return False
+
+        erro_este = sum(segmento[0] for segmento in segmentos)
+        erro_norte = sum(segmento[1] for segmento in segmentos)
+        if not math.isfinite(erro_este) or not math.isfinite(erro_norte):
+            return False
+
+        este = este_inicial
+        norte = norte_inicial
+        coordenadas_compensadas = []
+        for linha, segmento in enumerate(segmentos, start=1):
+            delta_este, delta_norte, comprimento, azimute_decimal = segmento
+            fracao = comprimento / perimetro
+            delta_este -= erro_este * fracao
+            delta_norte -= erro_norte * fracao
+            if not math.isfinite(delta_este) or not math.isfinite(delta_norte):
+                return False
+            este, norte = self.calcula_coodenada_seguinte(
+                este, norte, delta_este, delta_norte
+            )
+            if not math.isfinite(este) or not math.isfinite(norte):
+                return False
+            coordenadas_compensadas.append((
+                este, norte, azimute_decimal, delta_este, delta_norte
+            ))
+
+        from qgis.PyQt.QtWidgets import QTableWidgetItem
+
+        for linha, valores in enumerate(coordenadas_compensadas, start=1):
+            este, norte, azimute_decimal, delta_este, delta_norte = valores
+            valores_calculados = {
+                1: f'{este:.6f}',
+                2: f'{norte:.6f}',
+                7: f'{azimute_decimal:.6f}',
+                8: f'{delta_este:.6f}',
+                9: f'{delta_norte:.6f}',
+            }
+            if linha == len(coordenadas_compensadas):
+                valores_calculados[1] = item_este_inicial.text()
+                valores_calculados[2] = item_norte_inicial.text()
+            for coluna, valor in valores_calculados.items():
+                item = tabela.item(linha, coluna)
+                if item is None:
+                    tabela.setItem(
+                        linha,
+                        coluna,
+                        QTableWidgetItem(valor),
+                    )
+                else:
+                    item.setText(valor)
+
+        return True
 
     def recalcular_linhas_azimute(self, linha_inicial):
         """Recalcula uma linha e todas as linhas seguintes da tabela."""
@@ -1163,19 +1287,40 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
         camada_linhas.updateFields()
 
         feicoes_linhas = []
-        for indice, valores_iniciais in enumerate(atributos):
-            indice_final = (indice + 1) % len(atributos)
+        if usa_azimute:
+            segmentos = (
+                (
+                    indice,
+                    indice - 1,
+                    indice,
+                    atributos[indice][confrontante_coluna],
+                )
+                for indice in range(1, len(atributos))
+            )
+        else:
+            segmentos = (
+                (
+                    indice + 1,
+                    indice,
+                    (indice + 1) % len(atributos),
+                    atributos[indice][confrontante_coluna],
+                )
+                for indice in range(len(atributos))
+            )
+
+        for ordem, indice_inicial, indice_final, confrontante in segmentos:
+            valores_iniciais = atributos[indice_inicial]
             valores_finais = atributos[indice_final]
             feicao_linha = QgsFeature(camada_linhas.fields())
             feicao_linha.setGeometry(QgsGeometry.fromPolylineXY([
-                pontos[indice],
+                pontos[indice_inicial],
                 pontos[indice_final],
             ]))
             feicao_linha.setAttributes([
-                indice + 1,
+                ordem,
                 valores_iniciais[0],
                 valores_finais[0],
-                valores_iniciais[confrontante_coluna],  # confrontante do vértice de origem do segmento
+                confrontante,
             ])
             feicoes_linhas.append(feicao_linha)
         camada_linhas.dataProvider().addFeatures(feicoes_linhas)
@@ -1888,6 +2033,164 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
             "Sucesso",
             f"Dados importados com sucesso!\n\nArquivo: {os.path.basename(caminho_arquivo)}"
         )
+
+    def importar_tabela_azimute_ia(self):
+        """Importa linhas em CSV separado por ';' para a tabela de azimute."""
+        if not hasattr(self, 'tbl_azimute'):
+            return
+        if (hasattr(self, 'tbl_coordenanda')
+                and self.tbl_coordenanda.rowCount() > 0):
+            QMessageBox.warning(
+                self,
+                'Tabela de coordenadas preenchida',
+                'Não é possível importar azimutes enquanto a tabela de '
+                'coordenadas possuir dados.',
+            )
+            return
+
+        caminho_arquivo, _ = QFileDialog.getOpenFileName(
+            self,
+            'Importar tabela de azimute',
+            '',
+            'Arquivos de Texto (*.txt);;Todos os Arquivos (*)',
+        )
+        if not caminho_arquivo:
+            return
+
+        tabela = self.tbl_azimute
+        quantidade_colunas = tabela.columnCount()
+        linhas_importadas = []
+        encontrou_secao_azimute = False
+        arquivo_tem_secoes = False
+        secao_azimute_ativa = False
+
+        try:
+            with open(caminho_arquivo, 'r', encoding='utf-8-sig') as arquivo:
+                for numero_linha, linha in enumerate(arquivo, start=1):
+                    texto = linha.rstrip('\r\n')
+                    texto_strip = texto.strip()
+                    if not texto_strip:
+                        continue
+
+                    if (texto_strip.startswith('[')
+                            and texto_strip.endswith(']')):
+                        arquivo_tem_secoes = True
+                        secao = texto_strip[1:-1].strip().upper()
+                        secao_azimute_ativa = secao == 'TABELA_AZIMUTE'
+                        encontrou_secao_azimute |= secao_azimute_ativa
+                        continue
+
+                    if arquivo_tem_secoes and not secao_azimute_ativa:
+                        continue
+
+                    valores_linha = None
+                    if '=' in texto:
+                        chave, valor = texto.split('=', 1)
+                        if (chave.strip().startswith('linha_')
+                                and valor.lstrip().startswith('[')):
+                            try:
+                                valores_linha = json.loads(valor.strip())
+                            except json.JSONDecodeError:
+                                valores_linha = None
+
+                    if valores_linha is None:
+                        valores_linha = next(csv.reader(
+                            [texto], delimiter=';', quotechar='"'
+                        ))
+
+                    if not isinstance(valores_linha, list):
+                        raise ValueError(
+                            f'Formato inválido na linha {numero_linha}.'
+                        )
+
+                    cabecalhos = [
+                        tabela.horizontalHeaderItem(coluna).text().strip()
+                        if tabela.horizontalHeaderItem(coluna) else ''
+                        for coluna in range(quantidade_colunas)
+                    ]
+                    if (
+                        not linhas_importadas
+                        and len(valores_linha) == quantidade_colunas
+                        and [str(valor).strip().casefold()
+                             for valor in valores_linha] ==
+                        [cabecalho.casefold() for cabecalho in cabecalhos]
+                    ):
+                        continue
+
+                    if len(valores_linha) != quantidade_colunas:
+                        raise ValueError(
+                            f'A linha {numero_linha} possui '
+                            f'{len(valores_linha)} campos; eram esperados '
+                            f'{quantidade_colunas}.'
+                        )
+
+                    linhas_importadas.append(
+                        [str(valor) for valor in valores_linha]
+                    )
+        except (OSError, UnicodeError, csv.Error, ValueError) as erro:
+            QMessageBox.critical(
+                self,
+                'Erro ao importar tabela de azimute',
+                f'Não foi possível importar o arquivo:\n{erro}',
+            )
+            return
+
+        if arquivo_tem_secoes and not encontrou_secao_azimute:
+            QMessageBox.warning(
+                self,
+                'Tabela de azimute não encontrada',
+                'O arquivo não contém a seção [TABELA_AZIMUTE].',
+            )
+            return
+        if not linhas_importadas:
+            QMessageBox.warning(
+                self,
+                'Arquivo sem dados',
+                'O arquivo selecionado não contém linhas para importar.',
+            )
+            return
+        if not all(valor.strip() for valor in linhas_importadas[0][:3]):
+            QMessageBox.warning(
+                self,
+                'Vértice inicial inválido',
+                'A primeira linha deve conter vértice, coordenada Este e '
+                'coordenada Norte.',
+            )
+            return
+
+        tabela.setRowCount(0)
+        for valores_linha in linhas_importadas:
+            numero_linha = tabela.rowCount()
+            tabela.insertRow(numero_linha)
+            for coluna, valor in enumerate(valores_linha):
+                tabela.setItem(
+                    numero_linha,
+                    coluna,
+                    QtWidgets.QTableWidgetItem(valor),
+                )
+
+        self.vertice_ini_valor = linhas_importadas[0][0]
+        self.coord_este_ini_valor = linhas_importadas[0][1]
+        self.coord_norte_ini_valor = linhas_importadas[0][2]
+        self.configurar_campos_azimute(True)
+        if hasattr(self, 'btn_add_vert_ini_az'):
+            self.btn_add_vert_ini_az.setEnabled(False)
+        if hasattr(self, 'btn_remove_vert_ini_az'):
+            self.btn_remove_vert_ini_az.setEnabled(True)
+        self.atualizar_estado_botoes_azimute()
+        self.atualizar_estado_abas_tabelas()
+        if (
+            tabela.rowCount() > 2
+            and hasattr(self, 'ckb_erro_linear')
+            and self.ckb_erro_linear.isChecked()
+            and not self.compensar_erro_linear_azimute()
+        ):
+            QMessageBox.warning(
+                self,
+                'Erro na compensação linear',
+                'Não foi possível compensar o fechamento. Verifique as '
+                'coordenadas e os dados dos segmentos.',
+            )
 
     def get_valores(self):
         """Método auxiliar para coletar os dados do formulário."""
