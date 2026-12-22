@@ -13,6 +13,8 @@ Digite as informações do caminhamento seguindo o memorial do azimute e distân
 
 Repita o processo até a inserção de toas as informações. Caso não tenha o confrontante, preencha com "xxx", por exemplo, e edite na tabela posteiormente!
 
+Com a opção **Erro Linear** marcada, ao adicionar segmentos quando a tabela já tiver mais de duas linhas, o erro de fechamento é distribuído proporcionalmente ao comprimento de cada segmento. A coordenada do vértice inicial é preservada.
+
 ![](imagens/2026-09-24_13-33.jpeg)
 
 ![](imagens/2026-09-24_13-36.jpeg)
