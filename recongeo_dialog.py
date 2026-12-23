@@ -753,6 +753,18 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
             linha = 1
         if linha < self.tbl_azimute.rowCount():
             self.recalcular_linhas_azimute(linha)
+        if (
+            self.tbl_azimute.rowCount() > 2
+            and hasattr(self, 'ckb_erro_linear')
+            and self.ckb_erro_linear.isChecked()
+            and not self.compensar_erro_linear_azimute()
+        ):
+            QMessageBox.warning(
+                self,
+                'Erro na compensação linear',
+                'Não foi possível compensar o fechamento. Verifique as '
+                'coordenadas e os dados dos segmentos.',
+            )
 
     def remover_vertice_inicial_az(self):
         """Remove a primeira linha da tabela e libera uma nova inserção."""
@@ -1647,6 +1659,8 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
              if hasattr(self, 'data_analise') else ''),
             ('chkbox_sigef', str(self.chkbox_sigef.isChecked())
              if hasattr(self, 'chkbox_sigef') else 'False'),
+            ('ckb_erro_linear', str(self.ckb_erro_linear.isChecked())
+             if hasattr(self, 'ckb_erro_linear') else 'False'),
             ('planilha_status', self.planilha_status.currentText()
              if hasattr(self, 'planilha_status') else ''),
             ('obs', self.obs.toPlainText().strip()
@@ -1849,6 +1863,7 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
             ("municipio", self.municipio.text().strip() if hasattr(self, "municipio") else ""),
             ("data_analise", self.data_analise.date().toString("dd/MM/yyyy") if hasattr(self, "data_analise") else ""),
             ("chkbox_sigef", str(self.chkbox_sigef.isChecked()) if hasattr(self, "chkbox_sigef") else "False"),
+            ("ckb_erro_linear", str(self.ckb_erro_linear.isChecked()) if hasattr(self, "ckb_erro_linear") else "False"),
             ("planilha_status", self.planilha_status.currentText() if hasattr(self, "planilha_status") else ""),
             ("obs", self.obs.toPlainText().strip() if hasattr(self, "obs") else ""),
             ("pdf_original", pdf_orig),
@@ -2026,6 +2041,12 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
         if "chkbox_sigef" in dados_titulo and hasattr(self, "chkbox_sigef"):
             val_sigef = dados_titulo["chkbox_sigef"].strip().lower()
             self.chkbox_sigef.setChecked(val_sigef in ["true", "1", "sim", "yes"])
+
+        if "ckb_erro_linear" in dados_titulo and hasattr(self, "ckb_erro_linear"):
+            val_erro_linear = dados_titulo["ckb_erro_linear"].strip().lower()
+            self.ckb_erro_linear.setChecked(
+                val_erro_linear in ["true", "1", "sim", "yes"]
+            )
 
         # Preenche o status da planilha (QComboBox)
         if "planilha_status" in dados_titulo and hasattr(self, "planilha_status"):
