@@ -9,6 +9,7 @@
 
 import os
 import csv
+import html
 import json
 import math
 import re
@@ -116,7 +117,13 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
 
         # Conecta o botão btn_abrir_pdf à função que seleciona e abre o PDF
         if hasattr(self, 'btn_abrir_pdf'):
-            self.btn_abrir_pdf.clicked.connect(self.abrir_pdf)
+            self.btn_abrir_pdf.clicked.connect(
+                lambda checked=False: self.abrir_pdf()
+            )
+        if hasattr(self, 'lbl_arquivo'):
+            self.lbl_arquivo.linkActivated.connect(
+                lambda link: self.abrir_pdf('lbl_arquivo')
+            )
 
         # Conecta o botão btn_salvar à função de salvar dados e btn_dados_finais ao nome padrão
         if hasattr(self, 'btn_salvar'):
@@ -833,8 +840,11 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
         for nome_label in ['lbl_arquivo', 'lbl_arquivo_padrao']:
             if hasattr(self, nome_label):
                 label = getattr(self, nome_label)
-                label.clear()
-                label.setToolTip('')
+                if nome_label == 'lbl_arquivo':
+                    self.atualizar_label_arquivo('')
+                else:
+                    label.clear()
+                    label.setToolTip('')
 
         self.atualizar_estado_btn_remove_ln_cor()
         if hasattr(self, 'btn_remove_ln_az'):
@@ -1422,33 +1432,61 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
 
         return camada_pontos, camada_poligono, camada_linhas
 
-    def abrir_pdf(self):
-        """Abre uma caixa de diálogo para seleção de um arquivo PDF.
-        Atualiza o QLabel 'lbl_arquivo' com o nome do arquivo selecionado
-        e abre o arquivo no visualizador padrão do sistema operacional.
-        """
-        caminho_arquivo, _ = QFileDialog.getOpenFileName(
-            self,
-            "Selecionar Arquivo PDF",
-            "",
-            "Arquivos PDF (*.pdf);;Todos os Arquivos (*)"
-        )
-
-        if not caminho_arquivo:
+    def atualizar_label_arquivo(self, nome_arquivo='', caminho_arquivo=None):
+        """Atualiza o nome e o link do PDF exibido no formulário."""
+        self.caminho_pdf = caminho_arquivo or None
+        if not hasattr(self, 'lbl_arquivo'):
             return
 
-        # Armazena o caminho do arquivo selecionado
-        self.caminho_pdf = caminho_arquivo
+        label = self.lbl_arquivo
+        if caminho_arquivo:
+            label.setTextFormat(Qt.RichText)
+            label.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
+            label.setOpenExternalLinks(False)
+            label.setText(f'<a href="lbl_arquivo">{html.escape(nome_arquivo)}</a>')
+            label.setToolTip(caminho_arquivo)
+        else:
+            label.setTextFormat(Qt.PlainText)
+            label.setTextInteractionFlags(Qt.NoTextInteraction)
+            label.setText(nome_arquivo)
+            label.setToolTip('')
 
-        # Obtém o nome do arquivo selecionado (ex: 'processo_123.pdf')
-        nome_arquivo = os.path.basename(caminho_arquivo)
+    def abrir_pdf(self, origem=None):
+        """Seleciona um PDF pelo botão ou abre o PDF ligado ao rótulo."""
+        if origem == 'lbl_arquivo':
+            caminho_arquivo = self.caminho_pdf
+            if not caminho_arquivo and hasattr(self, 'lbl_arquivo'):
+                caminho_arquivo = self.lbl_arquivo.toolTip()
+            if not caminho_arquivo:
+                QMessageBox.warning(
+                    self,
+                    'PDF não encontrado',
+                    'O rótulo não possui um caminho para abrir.',
+                )
+                return
+        else:
+            caminho_arquivo, _ = QFileDialog.getOpenFileName(
+                self,
+                "Selecionar Arquivo PDF",
+                "",
+                "Arquivos PDF (*.pdf);;Todos os Arquivos (*)"
+            )
+            if not caminho_arquivo:
+                return
+            self.atualizar_label_arquivo(
+                os.path.basename(caminho_arquivo),
+                caminho_arquivo,
+            )
 
-        # Altera o QLabel 'lbl_arquivo' com o nome do arquivo selecionado
-        if hasattr(self, 'lbl_arquivo'):
-            self.lbl_arquivo.setText(nome_arquivo)
-            self.lbl_arquivo.setToolTip(caminho_arquivo)
+        if not os.path.isfile(caminho_arquivo):
+            QMessageBox.warning(
+                self,
+                'PDF não encontrado',
+                f'O arquivo PDF não existe ou não está acessível:\n'
+                f'{caminho_arquivo}',
+            )
+            return
 
-        # Abre o arquivo no visualizador padrão do sistema operacional
         url = QUrl.fromLocalFile(caminho_arquivo)
         sucesso = QDesktopServices.openUrl(url)
         if not sucesso:
@@ -2088,14 +2126,11 @@ class ReconGeoDialog(QtWidgets.QDialog, FORM_CLASS):
             pasta_txt = os.path.dirname(caminho_arquivo)
             caminho_pdf_junto = os.path.join(pasta_txt, pdf_cop)
             if os.path.isfile(caminho_pdf_junto):
-                self.caminho_pdf = caminho_pdf_junto
-                if hasattr(self, "lbl_arquivo"):
-                    self.lbl_arquivo.setText(pdf_cop)
-                    self.lbl_arquivo.setToolTip(caminho_pdf_junto)
+                self.atualizar_label_arquivo(pdf_cop, caminho_pdf_junto)
             elif pdf_orig and hasattr(self, "lbl_arquivo"):
-                self.lbl_arquivo.setText(pdf_orig)
+                self.atualizar_label_arquivo(pdf_orig)
         elif pdf_orig and hasattr(self, "lbl_arquivo"):
-            self.lbl_arquivo.setText(pdf_orig)
+            self.atualizar_label_arquivo(pdf_orig)
 
         # Atualiza o identificador padrão do arquivo com base no arquivo importado
         nome_base = os.path.splitext(os.path.basename(caminho_arquivo))[0]
